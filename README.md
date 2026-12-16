@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/images/logo.svg" alt="Neo4j Community monitoring and replication logo" width="160" height="160">
+</p>
+
 # Neo4j Community: monitoring and cold-standby replication
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
