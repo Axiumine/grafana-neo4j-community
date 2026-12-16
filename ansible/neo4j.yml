@@ -1,0 +1,179 @@
+# Neo4j Community on several nodes: one ACTIVE (service enabled and running), the others COLD standbys (installed,
+# stopped) loaded each night from the active node's online APOC export. Community has no clustering: failover is
+# manual (neo4j-promote on a standby) and goes back to the last export. Bolt is plain (no TLS) on neo4j_ip only:
+# use it on a private network or put a TLS proxy in front.
+#   ansible-playbook -i inventory.ini neo4j.yml
+# The active node is chosen on the first run only (first_active); later runs leave the roles as they are.
+- hosts: neo4j
+  any_errors_fatal: true
+  environment: { PATH: "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" }
+  vars:
+    neo4j_version: "1:2026.10.2"
+    key_fpr: 1EEFB8767D4924B86EAD08A459D700E4D37F5F19   # Neo4j repository key, expires 2026-12-31: update then
+    first: "{{ groups['neo4j'][0] }}"
+    first_active: "{{ groups['neo4j'][0] }}"
+    base: /var/lib/neo4j-repl           # e.g. /srv/neo4j to keep data and exports on another volume
+    data_dir: /var/lib/neo4j/data
+    import_dir: /var/lib/neo4j/import
+    ssh_port: "{{ ansible_port | default(22) }}"
+    sync_network: 10.0.0.0/8            # the network the nodes push exports from
+    heap: 1g
+    pagecache: 512m
+    conf:
+      server.directories.data: "{{ data_dir }}"
+      server.directories.import: "{{ import_dir }}"
+      server.bolt.listen_address: "{{ neo4j_ip }}:7687"
+      server.bolt.advertised_address: "{{ neo4j_ip }}:7687"
+      server.bolt.tls_level: DISABLED
+      server.http.listen_address: 127.0.0.1:7474
+      server.http.advertised_address: 127.0.0.1:7474
+      server.https.enabled: "false"
+      server.memory.heap.initial_size: "{{ heap }}"
+      server.memory.heap.max_size: "{{ heap }}"
+      server.memory.pagecache.size: "{{ pagecache }}"
+      dbms.usage_report.enabled: "false"
+      dbms.security.procedures.allowlist: apoc.export.cypher.all
+  tasks:
+    - ansible.builtin.command: systemctl is-enabled neo4j
+      register: was
+      failed_when: false
+      changed_when: false
+    - ansible.builtin.apt: { name: [gnupg, curl, rsync, openssl, nftables], state: present, update_cache: true }
+    - ansible.builtin.file: { path: /etc/apt/keyrings, state: directory, mode: "0755" }
+    - ansible.builtin.get_url: { url: "https://debian.neo4j.com/neotechnology.gpg.key", dest: /etc/apt/keyrings/neo4j.asc, mode: "0644" }
+    - ansible.builtin.command: gpg --show-keys --with-colons /etc/apt/keyrings/neo4j.asc
+      register: k
+      changed_when: false
+      failed_when: key_fpr not in k.stdout
+    - ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/neo4j.list
+        content: "deb [signed-by=/etc/apt/keyrings/neo4j.asc] https://debian.neo4j.com stable latest\n"
+        mode: "0644"
+    - ansible.builtin.copy: { dest: /usr/sbin/policy-rc.d, content: "#!/bin/sh\nexit 101\n", mode: "0755" }
+    - block:
+        - ansible.builtin.apt:
+            name: [openjdk-21-jre-headless, "neo4j={{ neo4j_version }}", "cypher-shell={{ neo4j_version }}"]
+            state: present
+            update_cache: true
+      always:
+        - ansible.builtin.file: { path: /usr/sbin/policy-rc.d, state: absent }
+    - ansible.builtin.dpkg_selections: { name: "{{ item }}", selection: hold }
+      loop: [neo4j, cypher-shell]
+    - ansible.builtin.command: systemctl disable neo4j
+      when: was.stdout != 'enabled'
+
+    - ansible.builtin.user: { name: neo4jsync, group: neo4j, system: true, home: "{{ base }}/sync", shell: /bin/sh, create_home: false }
+    - ansible.builtin.file: { path: "{{ item.p }}", state: directory, owner: "{{ item.o }}", group: "{{ item.g }}", mode: "{{ item.m }}" }
+      loop:
+        - { p: "{{ base }}", o: root, g: root, m: "0755" }
+        - { p: "{{ data_dir }}", o: neo4j, g: neo4j, m: "0750" }
+        - { p: "{{ import_dir }}", o: neo4j, g: neo4j, m: "0750" }
+        - { p: "{{ base }}/backup", o: root, g: neo4j, m: "0750" }
+        - { p: "{{ base }}/standby", o: neo4jsync, g: neo4j, m: "2750" }
+        - { p: "{{ base }}/standby-empty", o: neo4j, g: neo4j, m: "0750" }
+        - { p: "{{ base }}/sync", o: root, g: neo4j, m: "0750" }
+        - { p: "{{ base }}/sync/.ssh", o: root, g: neo4j, m: "0750" }
+    - ansible.builtin.lineinfile:
+        path: /etc/neo4j/neo4j.conf
+        regexp: "^{{ item.key | regex_escape }}="
+        line: "{{ item.key }}={{ item.value }}"
+      loop: "{{ conf | dict2items }}"
+      loop_control: { label: "{{ item.key }}" }
+    - name: APOC Core (from Neo4j's labs folder) for the online export
+      ansible.builtin.shell: |
+        apoc=$(ls /var/lib/neo4j/labs/apoc-*-core.jar | head -1)
+        cmp -s "$apoc" /var/lib/neo4j/plugins/$(basename "$apoc") || { rm -f /var/lib/neo4j/plugins/apoc-*-core.jar; install -m 644 -o neo4j -g neo4j "$apoc" /var/lib/neo4j/plugins/; echo changed; }
+      register: a
+      changed_when: "'changed' in a.stdout"
+    - ansible.builtin.copy:
+        dest: /etc/neo4j/apoc.conf
+        content: "apoc.export.file.enabled=true\napoc.import.file.enabled=false\napoc.import.file.use_neo4j_config=true\n"
+        owner: root
+        group: neo4j
+        mode: "0640"
+    - ansible.builtin.file: { path: /etc/systemd/system/neo4j.service.d, state: directory, mode: "0755" }
+    - ansible.builtin.copy:
+        dest: /etc/systemd/system/neo4j.service.d/wait-network.conf
+        content: "[Unit]\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nRestart=on-failure\nRestartSec=10\n"
+        mode: "0644"
+    - ansible.builtin.systemd_service: { daemon_reload: true }
+
+    - ansible.builtin.file: { path: /root/secrets, state: directory, mode: "0700" }
+    - ansible.builtin.shell: "[ -s /root/secrets/neo4j-admin.pass ] || (umask 077; openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c 32 > /root/secrets/neo4j-admin.pass)"
+      delegate_to: "{{ first }}"
+      run_once: true
+      changed_when: false
+    - ansible.builtin.slurp: { src: /root/secrets/neo4j-admin.pass }
+      delegate_to: "{{ first }}"
+      register: pw
+      no_log: true
+    - ansible.builtin.copy: { dest: /root/secrets/neo4j-admin.pass, content: "{{ pw.content | b64decode }}", mode: "0600" }
+      no_log: true
+    - name: first start (creates the users), then the empty store dump the standby load starts from
+      ansible.builtin.shell: |
+        set -e
+        [ -d {{ data_dir }}/databases/system ] || runuser -u neo4j -- neo4j-admin dbms set-initial-password "$(cat /root/secrets/neo4j-admin.pass)" >/dev/null
+        systemctl start neo4j
+        export NEO4J_USERNAME=neo4j NEO4J_PASSWORD="$(cat /root/secrets/neo4j-admin.pass)"
+        for i in $(seq 1 90); do cypher-shell -a bolt://{{ neo4j_ip }}:7687 "RETURN 1" >/dev/null 2>&1 && break; sleep 2; done
+        cypher-shell -a bolt://{{ neo4j_ip }}:7687 "RETURN 1" >/dev/null
+        systemctl stop neo4j
+        runuser -u neo4j -- neo4j-admin database dump neo4j --to-path={{ base }}/standby-empty >/dev/null
+      args: { creates: "{{ base }}/standby-empty/neo4j.dump" }
+
+    - ansible.builtin.command: ssh-keygen -q -t ed25519 -N "" -C neo4j-sync@{{ inventory_hostname }} -f /root/.ssh/neo4j-sync
+      args: { creates: /root/.ssh/neo4j-sync }
+    - ansible.builtin.slurp: { src: /root/.ssh/neo4j-sync.pub }
+      register: pub
+    - ansible.builtin.slurp: { src: /etc/ssh/ssh_host_ed25519_key.pub }
+      register: hostkey
+    - name: each node may only write into the others' standby folder
+      ansible.builtin.copy:
+        dest: "{{ base }}/sync/.ssh/authorized_keys"
+        owner: root
+        group: neo4j
+        mode: "0640"
+        content: |
+          {% for h in groups['neo4j'] if h != inventory_hostname %}
+          restrict,from="{{ hostvars[h].neo4j_ip }}",command="/usr/bin/rrsync -wo {{ base }}/standby" {{ hostvars[h].pub.content | b64decode | trim }}
+          {% endfor %}
+    - ansible.builtin.copy:
+        dest: /etc/neo4j-repl.known_hosts
+        mode: "0644"
+        content: |
+          {% for h in groups['neo4j'] if h != inventory_hostname %}
+          {% set k = (hostvars[h].hostkey.content | b64decode).split()[:2] | join(' ') %}
+          {{ hostvars[h].neo4j_ip if ssh_port | int == 22 else '[' ~ hostvars[h].neo4j_ip ~ ']:' ~ ssh_port }} {{ k }}
+          {% endfor %}
+    - ansible.builtin.copy:
+        dest: /etc/neo4j-repl.conf
+        mode: "0644"
+        content: |
+          SELF={{ neo4j_ip }}
+          PEERS="{% for h in groups['neo4j'] if h != inventory_hostname %}{{ hostvars[h].neo4j_ip }} {% endfor %}"
+          BASE={{ base }}
+          IMPORT={{ import_dir }}
+          SSH_PORT={{ ssh_port }}
+          PASS_FILE=/root/secrets/neo4j-admin.pass
+    - name: let neo4jsync in, only where sshd restricts users (never add an AllowUsers line that was not there)
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: '^(AllowUsers (?!.*neo4jsync).*)$'
+        line: '\1 neo4jsync@{{ sync_network }}'
+        backrefs: true
+        validate: /usr/sbin/sshd -t -f %s
+      register: sshd
+    - ansible.builtin.systemd_service: { name: ssh, state: reloaded }
+      when: sshd.changed
+    - ansible.builtin.copy: { src: "../replication/{{ item }}", dest: "/usr/local/sbin/{{ item }}", mode: "0755" }
+      loop: [neo4j-export, neo4j-standby-load, neo4j-promote]
+    - ansible.builtin.copy: { src: "../replication/{{ item }}", dest: "/etc/systemd/system/{{ item }}", mode: "0644" }
+      loop: [neo4j-export.service, neo4j-export.timer, neo4j-standby-load.service, neo4j-standby-load.timer]
+    - ansible.builtin.systemd_service: { name: "{{ item }}", enabled: true, state: started, daemon_reload: true }
+      loop: [neo4j-export.timer, neo4j-standby-load.timer]
+
+    - name: first deploy only, start the active node
+      ansible.builtin.systemd_service: { name: neo4j, enabled: true, state: started }
+      when:
+        - inventory_hostname == first_active
+        - groups['neo4j'] | map('extract', hostvars) | map(attribute='was.stdout') | select('equalto', 'enabled') | list | length == 0

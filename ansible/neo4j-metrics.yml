@@ -1,0 +1,17 @@
+# The collector on every node, writing into node_exporter's textfile folder. node_exporter needs
+#   --collector.textfile --collector.textfile.directory=/var/lib/node_exporter/textfile
+- hosts: neo4j
+  vars:
+    data_dir: /var/lib/neo4j/data      # the same as in neo4j.yml
+  tasks:
+    - ansible.builtin.file: { path: /var/lib/node_exporter/textfile, state: directory, mode: "0755" }
+    - ansible.builtin.copy: { src: ../collector/neo4j-metrics, dest: /usr/local/sbin/neo4j-metrics, mode: "0755" }
+    - ansible.builtin.copy: { src: "../collector/{{ item }}", dest: "/etc/systemd/system/{{ item }}", mode: "0644" }
+      loop: [neo4j-metrics.service, neo4j-metrics.timer]
+    - ansible.builtin.file: { path: /etc/systemd/system/neo4j-metrics.service.d, state: directory, mode: "0755" }
+    - ansible.builtin.copy:
+        dest: /etc/systemd/system/neo4j-metrics.service.d/data.conf
+        content: "[Service]\nEnvironment=NEO4J_DATA={{ data_dir }}\n"
+        mode: "0644"
+    - ansible.builtin.systemd_service: { name: neo4j-metrics.timer, enabled: true, state: started, daemon_reload: true }
+    - ansible.builtin.systemd_service: { name: neo4j-metrics.service, state: started }

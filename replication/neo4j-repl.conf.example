@@ -1,0 +1,7 @@
+# /etc/neo4j-repl.conf - read by neo4j-export, neo4j-standby-load and neo4j-promote (shell syntax)
+SELF=192.0.2.11                      # this node's address: Neo4j Bolt listens on it
+PEERS="192.0.2.12 192.0.2.13"        # the other nodes
+BASE=/var/lib/neo4j-repl             # backup/ standby/ standby-empty/ loaded-from
+IMPORT=/var/lib/neo4j/import         # server.directories.import of neo4j.conf
+SSH_PORT=22
+PASS_FILE=/root/secrets/neo4j-admin.pass

@@ -1,0 +1,10 @@
+[Unit]
+Description=Reload the Neo4j cold standby from the newest export
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/neo4j-standby-load
+TimeoutStartSec=1h
+Nice=10

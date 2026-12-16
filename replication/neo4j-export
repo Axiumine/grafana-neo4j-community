@@ -1,0 +1,88 @@
+#!/bin/bash
+# neo4j-export (every node; acts only on the ACTIVE one, where neo4j is enabled): nightly ONLINE export with APOC,
+# no downtime (Community has no online backup and no clustering), then push to the other nodes, which load it.
+#   1. node/relationship counts before and after must match the export (3 tries, 60 s apart)
+#   2. keep the newest 14 in $BASE/backup/<ts>/ (neo4j.cypher.gz, meta, SHA256SUMS)
+#   3. rsync to every other node (account neo4jsync, write-only rrsync into $BASE/standby)
+# Users and passwords (system database) are NOT in the export: create users on all nodes.
+# Exit status 1 (unit fails) if the export or any push fails.
+set -uo pipefail
+. /etc/neo4j-repl.conf
+BASE=${BASE:-/var/lib/neo4j-repl}
+PASS_FILE=${PASS_FILE:-/root/secrets/neo4j-admin.pass}
+IMPORT=${IMPORT:-/var/lib/neo4j/import}
+SSH_PORT=${SSH_PORT:-22}
+systemctl is-enabled -q neo4j || exit 0
+systemctl is-active -q neo4j || { echo "<3>neo4j-export: this is the active node but neo4j is not running" >&2; exit 1; }
+for p in $PEERS; do
+  if timeout 3 bash -c "</dev/tcp/$p/7687" 2>/dev/null; then
+    echo "<3>neo4j-export: $p also serves Neo4j (two active nodes), nothing exported" >&2; exit 1
+  fi
+done
+LOCAL=$BASE/backup
+KEEP=14
+ts=$(date -u +%Y%m%dT%H%M%SZ)
+t_start=$(date +%s)
+dir=$LOCAL/$ts
+name=backup-$ts.cypher
+tmp=$(mktemp -d /var/tmp/neo4j-export.XXXXXX)
+trap 'rm -rf "${tmp:?}"; rm -f "${IMPORT:?}/${name:?}"' EXIT
+export NEO4J_USERNAME=neo4j
+NEO4J_PASSWORD=$(cat "$PASS_FILE"); export NEO4J_PASSWORD
+cs() { cypher-shell -a "bolt://$SELF:7687" -d neo4j --format plain "$@" 2>"$tmp/cs.err"; }
+counts() { cs "MATCH (n) WITH count(n) AS n OPTIONAL MATCH ()-[r]->() RETURN n, count(r) AS r" | tail -1 | tr -d ' "'; }
+
+ok=0
+for try in 1 2 3; do
+  before=$(counts) || { echo "<3>neo4j-export: Neo4j does not answer: $(head -3 "$tmp/cs.err")" >&2; exit 1; }
+  rm -f "${IMPORT:?}/${name:?}"
+  exported=$(cs "CALL apoc.export.cypher.all('$name', {format: 'cypher-shell', useOptimizations: {type: 'UNWIND_BATCH', unwindBatchSize: 500}}) YIELD nodes, relationships RETURN nodes, relationships" | tail -1 | tr -d ' "') \
+    || { echo "<3>neo4j-export: export failed: $(head -3 "$tmp/cs.err")" >&2; exit 1; }
+  after=$(counts)
+  # an empty database gives no file: that is a valid, empty export
+  if [ "$before" = "0,0" ] && [ ! -s "$IMPORT/$name" ]; then : > "$IMPORT/$name"; fi
+  if [ "$before" = "$after" ] && [ "$before" = "$exported" ] && [ -e "$IMPORT/$name" ]; then ok=1; break; fi
+  echo "<4>neo4j-export: try $try: counts changed during the export (before $before, export $exported, after $after)" >&2
+  sleep 60
+done
+[ "$ok" = 1 ] || { echo "<3>neo4j-export: no consistent export after 3 tries" >&2; exit 1; }
+
+install -d -m 750 -o root -g neo4j "$dir"
+gzip -9 -c "$IMPORT/$name" > "$dir/neo4j.cypher.gz"
+printf 'TS=%s\nNODES=%s\nRELATIONSHIPS=%s\nFROM=%s\n' "$ts" "${before%,*}" "${before#*,}" "$SELF" > "$dir/meta"
+(cd "$dir" && sha256sum neo4j.cypher.gz meta > SHA256SUMS)
+chown -R root:neo4j "$dir"; chmod 640 "$dir"/*
+echo "neo4j-export: $ts: ${before%,*} nodes, ${before#*,} relationships"
+mapfile -t old < <(find "$LOCAL" -mindepth 1 -maxdepth 1 -type d -name '20*Z' | sort | head -n -"$KEEP")
+for o in "${old[@]}"; do rm -rf -- "${o:?}"; done
+
+SSHO="-i /root/.ssh/neo4j-sync -p $SSH_PORT -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/etc/neo4j-repl.known_hosts -o ConnectTimeout=15"
+rc=0
+push=""
+for p in $PEERS; do
+  if rsync -rt --no-o --no-g --chmod=D750,F640 -e "ssh $SSHO" "$dir" "neo4jsync@$p:" >"$tmp/push.log" 2>&1; then
+    echo "neo4j-export: pushed to $p"; push+="neo4j_ce_backup_push_ok{target=\"$p\"} 1"$'\n'
+  else
+    echo "<3>neo4j-export: push to $p failed: $(grep -v '^#' "$tmp/push.log" | tail -2)" >&2; rc=1
+    push+="neo4j_ce_backup_push_ok{target=\"$p\"} 0"$'\n'
+  fi
+done
+# metrics for node_exporter (textfile)
+prom=/var/lib/node_exporter/textfile/neo4j_backup.prom
+install -d -m 755 /var/lib/node_exporter/textfile
+cat > "$prom.tmp" <<EOM
+# TYPE neo4j_ce_backup_last_success_timestamp_seconds gauge
+neo4j_ce_backup_last_success_timestamp_seconds $(date +%s)
+# TYPE neo4j_ce_backup_nodes gauge
+neo4j_ce_backup_nodes ${before%,*}
+# TYPE neo4j_ce_backup_relationships gauge
+neo4j_ce_backup_relationships ${before#*,}
+# TYPE neo4j_ce_backup_bytes gauge
+neo4j_ce_backup_bytes $(stat -c %s "$dir/neo4j.cypher.gz")
+# TYPE neo4j_ce_backup_duration_seconds gauge
+neo4j_ce_backup_duration_seconds $(( $(date +%s) - t_start ))
+# TYPE neo4j_ce_backup_push_ok gauge
+$push
+EOM
+chmod 644 "$prom.tmp"; mv "$prom.tmp" "$prom"
+exit $rc

@@ -1,0 +1,15 @@
+#!/bin/bash
+# neo4j-promote: make this standby the active Neo4j (after the active node is lost). Data is that of the last
+# nightly export. Before the old node serves again, run there: systemctl disable --now neo4j
+set -euo pipefail
+. /etc/neo4j-repl.conf
+BASE=${BASE:-/var/lib/neo4j-repl}
+systemctl is-active -q neo4j-standby-load && { echo "standby load is running, try again when it ends" >&2; exit 1; }
+for p in $PEERS; do
+  if timeout 3 bash -c "</dev/tcp/$p/7687" 2>/dev/null; then
+    echo "$p still serves Neo4j: run 'systemctl disable --now neo4j' there first" >&2; exit 1
+  fi
+done
+systemctl enable --now neo4j
+cat "$BASE/loaded-from" 2>/dev/null || echo "no export was ever loaded here"
+echo "active: bolt://$SELF:7687"

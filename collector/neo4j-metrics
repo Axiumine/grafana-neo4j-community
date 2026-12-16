@@ -1,0 +1,150 @@
+#!/usr/bin/python3 -I
+"""neo4j-metrics: Prometheus metrics for Neo4j COMMUNITY through node_exporter's textfile collector.
+Community has no metrics endpoint (neo4j_* needs Enterprise), so this asks Neo4j over its local Query API and reads
+the cgroup and the data folder. Writes <TEXTFILE_DIR>/neo4j.prom atomically; run every 30 s by neo4j-metrics.timer.
+All series start with neo4j_ce_. Where Neo4j is stopped (a cold standby): neo4j_ce_service_active 0, neo4j_ce_up 0.
+
+Settings (environment): NEO4J_HTTP (http://127.0.0.1:7474), NEO4J_PASSWORD_FILE (/root/secrets/neo4j-admin.pass),
+NEO4J_DATA (/var/lib/neo4j/data), NEO4J_UNIT (neo4j.service), TEXTFILE_DIR (/var/lib/node_exporter/textfile).
+"""
+import base64
+import json
+import os
+import subprocess
+import time
+import urllib.request
+
+HTTP = os.environ.get("NEO4J_HTTP", "http://127.0.0.1:7474").rstrip("/")
+PASSWORD_FILE = os.environ.get("NEO4J_PASSWORD_FILE", "/root/secrets/neo4j-admin.pass")
+UNIT = os.environ.get("NEO4J_UNIT", "neo4j.service")
+OUT = os.path.join(os.environ.get("TEXTFILE_DIR", "/var/lib/node_exporter/textfile"), "neo4j.prom")
+DATA = os.environ.get("NEO4J_DATA", "/var/lib/neo4j/data")
+CG = f"/sys/fs/cgroup/system.slice/{UNIT}"
+t0 = time.time()
+lines = []
+
+
+def esc(v):
+    return str(v).replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ")
+
+
+def metric(name, value, help_, typ="gauge", **labels):
+    if not any(l.startswith(f"# HELP {name} ") for l in lines):
+        lines.append(f"# HELP {name} {help_}")
+        lines.append(f"# TYPE {name} {typ}")
+    lab = ",".join(f'{k}="{esc(v)}"' for k, v in labels.items())
+    lines.append(f"{name}{{{lab}}} {value}" if lab else f"{name} {value}")
+
+
+def query(stmt, db="neo4j"):
+    req = urllib.request.Request(
+        f"{HTTP}/db/{db}/query/v2", data=json.dumps({"statement": stmt}).encode(),
+        headers={"Content-Type": "application/json", "Accept": "application/json", "Authorization": AUTH})
+    d = json.load(urllib.request.urlopen(req, timeout=10))
+    if d.get("errors"):
+        raise RuntimeError(d["errors"][0].get("message", "error"))
+    return d.get("data", {}).get("values", [])
+
+
+def du(path):
+    total = 0
+    for root, _, files in os.walk(path):
+        for f in files:
+            try:
+                total += os.lstat(os.path.join(root, f)).st_blocks * 512
+            except OSError:
+                pass
+    return total
+
+
+active = subprocess.run(["systemctl", "is-active", "-q", UNIT]).returncode == 0
+metric("neo4j_ce_service_active", int(active), "1 if neo4j.service is active on this node")
+up = 0
+if active:
+    try:
+        pw = open(PASSWORD_FILE).read().strip()
+        AUTH = "Basic " + base64.b64encode(f"neo4j:{pw}".encode()).decode()
+        q0 = time.time()
+        query("RETURN 1")
+        metric("neo4j_ce_query_seconds", round(time.time() - q0, 4), "Time for RETURN 1 over the local Query API")
+        up = 1
+    except Exception:
+        pass
+metric("neo4j_ce_up", up, "1 if Neo4j answered a query over the local Query API")
+
+if up:
+    def safe(fn):
+        try:
+            fn()
+        except Exception as e:  # one failing block must not hide the others
+            metric("neo4j_ce_collector_errors", 1, "Blocks of this collector that failed", block=fn.__name__, error=str(e)[:80])
+
+    def version():
+        for name, versions, edition in query("CALL dbms.components() YIELD name, versions, edition RETURN name, versions, edition"):
+            if name == "Neo4j Kernel":
+                metric("neo4j_ce_version_info", 1, "Neo4j version", version=versions[0], edition=edition)
+
+    def databases():
+        for name, status in query("SHOW DATABASES YIELD name, currentStatus RETURN name, currentStatus", db="system"):
+            metric("neo4j_ce_database_online", int(status == "online"), "1 if the database is online", database=name, status=status)
+
+    def counts():
+        (n, r), = query("MATCH (n) WITH count(n) AS n OPTIONAL MATCH ()-[r]->() RETURN n, count(r)")
+        metric("neo4j_ce_nodes", n, "Nodes in database neo4j")
+        metric("neo4j_ce_relationships", r, "Relationships in database neo4j")
+        labels = [x[0] for x in query("CALL db.labels() YIELD label RETURN label ORDER BY label LIMIT 100")]
+        for lab in labels:   # count store: constant time per label
+            (c,), = query("MATCH (n:`%s`) RETURN count(n)" % lab.replace("`", "``"))
+            metric("neo4j_ce_label_nodes", c, "Nodes per label (first 100 labels)", label=lab)
+        types = [x[0] for x in query("CALL db.relationshipTypes() YIELD relationshipType RETURN relationshipType ORDER BY relationshipType LIMIT 100")]
+        for typ in types:
+            (c,), = query("MATCH ()-[r:`%s`]->() RETURN count(r)" % typ.replace("`", "``"))
+            metric("neo4j_ce_reltype_relationships", c, "Relationships per type (first 100 types)", type=typ)
+
+    def schema():
+        for typ, state, c in query("SHOW INDEXES YIELD type, state RETURN type, state, count(*)"):
+            metric("neo4j_ce_indexes", c, "Indexes by type and state", type=typ, state=state)
+        (c,), = query("SHOW CONSTRAINTS YIELD name RETURN count(*)")
+        metric("neo4j_ce_constraints", c, "Constraints")
+
+    def activity():
+        (c,), = query("SHOW TRANSACTIONS YIELD transactionId RETURN count(*)", db="system")
+        metric("neo4j_ce_transactions_active", max(c - 1, 0), "Running transactions (without this collector's own)")
+        for connector, c in query("CALL dbms.listConnections() YIELD connector RETURN connector, count(*)", db="system"):
+            metric("neo4j_ce_connections", c, "Open client connections per connector (includes this collector's http)", connector=connector)
+
+    def jvm():
+        (heap, nonheap), = query("CALL dbms.queryJmx('java.lang:type=Memory') YIELD attributes "
+                                  "RETURN attributes.HeapMemoryUsage.value.properties, attributes.NonHeapMemoryUsage.value.properties")
+        for k in ("used", "committed", "max"):
+            metric("neo4j_ce_jvm_heap_bytes", heap[k], "JVM heap", area=k)
+        metric("neo4j_ce_jvm_nonheap_used_bytes", nonheap["used"], "JVM non-heap memory used")
+        for name, attrs in query("CALL dbms.queryJmx('java.lang:type=GarbageCollector,*') YIELD name, attributes "
+                                 "RETURN name, {count: attributes.CollectionCount.value, ms: attributes.CollectionTime.value}"):
+            gc = name.split("name=")[1].split(",")[0]
+            metric("neo4j_ce_jvm_gc_collections_total", attrs["count"], "JVM garbage collections", "counter", gc=gc)
+            metric("neo4j_ce_jvm_gc_seconds_total", attrs["ms"] / 1000, "Time spent in JVM garbage collection", "counter", gc=gc)
+        (threads,), = query("CALL dbms.queryJmx('java.lang:type=Threading') YIELD attributes RETURN attributes.ThreadCount.value")
+        metric("neo4j_ce_jvm_threads", threads, "JVM live threads")
+
+    for block in (version, databases, counts, schema, activity, jvm):
+        safe(block)
+
+if active:
+    try:
+        metric("neo4j_ce_process_memory_bytes", int(open(f"{CG}/memory.current").read()), "Memory of neo4j.service (cgroup)")
+        usec = next(int(l.split()[1]) for l in open(f"{CG}/cpu.stat") if l.startswith("usage_usec"))
+        metric("neo4j_ce_process_cpu_seconds_total", usec / 1e6, "CPU time of neo4j.service (cgroup)", "counter")
+    except OSError:
+        pass
+for db in ("neo4j", "system"):
+    metric("neo4j_ce_store_bytes", du(f"{DATA}/databases/{db}"), "Disk used per database", database=db, part="store")
+    metric("neo4j_ce_store_bytes", du(f"{DATA}/transactions/{db}"), "Disk used per database", database=db, part="txlogs")
+metric("neo4j_ce_collector_seconds", round(time.time() - t0, 3), "Run time of neo4j-metrics")
+metric("neo4j_ce_collector_last_run_timestamp_seconds", int(time.time()), "When neo4j-metrics last ran")
+
+tmp = OUT + ".tmp"
+with open(tmp, "w") as f:
+    f.write("\n".join(lines) + "\n")
+os.chmod(tmp, 0o644)
+os.replace(tmp, OUT)

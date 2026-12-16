@@ -1,0 +1,63 @@
+#!/bin/bash
+# neo4j-standby-load (every node; does nothing on the active one): load the newest pushed export into the cold
+# standby, check the counts, stop again. While loading, Bolt is reachable from this node only (table
+# inet neo4j_standby_load), so no client meets a half-loaded database. Keeps the newest 3 exports.
+set -euo pipefail
+. /etc/neo4j-repl.conf
+BASE=${BASE:-/var/lib/neo4j-repl}
+PASS_FILE=${PASS_FILE:-/root/secrets/neo4j-admin.pass}
+IN=$BASE/standby
+EMPTY=$BASE/standby-empty
+KEEP=3
+systemctl is-enabled -q neo4j && exit 0
+if systemctl is-active -q neo4j; then echo "<4>neo4j-standby-load: neo4j is running here, standby not reloaded" >&2; exit 0; fi
+latest=$(find "$IN" -mindepth 1 -maxdepth 1 -type d -name '20*Z' | sort | tail -1)
+[ -n "$latest" ] || { echo "<3>neo4j-standby-load: no export in $IN" >&2; exit 1; }
+(cd "$latest" && sha256sum -c --quiet SHA256SUMS)
+# meta comes from the active node: read the two numbers, never source the file
+want_n=$(sed -n 's/^NODES=\([0-9][0-9]*\)$/\1/p' "$latest/meta")
+want_r=$(sed -n 's/^RELATIONSHIPS=\([0-9][0-9]*\)$/\1/p' "$latest/meta")
+[ -n "$want_n" ] && [ -n "$want_r" ] || { echo "<3>neo4j-standby-load: bad meta in $latest" >&2; exit 1; }
+[ -s "$EMPTY/neo4j.dump" ] || { echo "<3>neo4j-standby-load: $EMPTY/neo4j.dump missing" >&2; exit 1; }
+
+tmp=$(mktemp -d /var/tmp/neo4j-standby-load.XXXXXX)
+finish() { systemctl is-enabled -q neo4j || systemctl stop neo4j 2>/dev/null || true; nft delete table inet neo4j_standby_load 2>/dev/null || true; rm -rf "${tmp:?}"; }
+trap finish EXIT
+
+runuser -u neo4j -- neo4j-admin database load neo4j --from-path="$EMPTY" --overwrite-destination=true >/dev/null
+nft -f - <<'NFT'
+table inet neo4j_standby_load {
+	chain input {
+		type filter hook input priority -20; policy accept;
+		tcp dport 7687 iif != "lo" drop comment "standby load running: Bolt for this node only"
+	}
+}
+NFT
+systemctl start neo4j
+export NEO4J_USERNAME=neo4j
+NEO4J_PASSWORD=$(cat "$PASS_FILE"); export NEO4J_PASSWORD
+cs() { cypher-shell -a "bolt://$SELF:7687" -d neo4j --format plain "$@"; }
+for i in $(seq 1 120); do cs "RETURN 1" >/dev/null 2>&1 && break; sleep 2; done
+zcat "$latest/neo4j.cypher.gz" > "$tmp/load.cypher"
+cs -f "$tmp/load.cypher" >/dev/null
+got=$(cs "MATCH (n) WITH count(n) AS n OPTIONAL MATCH ()-[r]->() RETURN n, count(r) AS r" | tail -1 | tr -d ' "')
+[ "$got" = "$want_n,$want_r" ] || { echo "<3>neo4j-standby-load: counts $got, export had $want_n,$want_r" >&2; exit 1; }
+printf '%s nodes=%s relationships=%s loaded=%s\n' "$(basename "$latest")" "$want_n" "$want_r" "$(date -u +%Y%m%dT%H%M%SZ)" > "$BASE/loaded-from"
+# metrics for node_exporter (textfile)
+lt=$(basename "$latest"); exp_ts=$(date -u -d "${lt:0:8} ${lt:9:2}:${lt:11:2}:${lt:13:2}" +%s)
+prom=/var/lib/node_exporter/textfile/neo4j_standby.prom
+install -d -m 755 /var/lib/node_exporter/textfile
+cat > "$prom.tmp" <<EOM
+# TYPE neo4j_ce_standby_loaded_timestamp_seconds gauge
+neo4j_ce_standby_loaded_timestamp_seconds $(date +%s)
+# TYPE neo4j_ce_standby_export_timestamp_seconds gauge
+neo4j_ce_standby_export_timestamp_seconds $exp_ts
+# TYPE neo4j_ce_standby_nodes gauge
+neo4j_ce_standby_nodes $want_n
+# TYPE neo4j_ce_standby_relationships gauge
+neo4j_ce_standby_relationships $want_r
+EOM
+chmod 644 "$prom.tmp"; mv "$prom.tmp" "$prom"
+mapfile -t old < <(find "$IN" -mindepth 1 -maxdepth 1 -type d -name '20*Z' | sort | head -n -"$KEEP")
+for o in "${old[@]}"; do rm -rf -- "${o:?}"; done
+echo "neo4j-standby-load: loaded $(basename "$latest") ($want_n nodes, $want_r relationships), stopped again"

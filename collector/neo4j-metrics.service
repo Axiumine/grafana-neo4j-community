@@ -1,0 +1,19 @@
+[Unit]
+Description=Neo4j Community metrics for node_exporter (textfile neo4j.prom)
+After=neo4j.service
+
+[Service]
+Type=oneshot
+# Environment=NEO4J_DATA=/srv/neo4j/data
+ExecStart=/usr/local/sbin/neo4j-metrics
+Nice=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ReadWritePaths=/var/lib/node_exporter/textfile
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+RestrictSUIDSGID=yes
+TimeoutStartSec=50
