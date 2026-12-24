@@ -38,7 +38,7 @@ Tested with Neo4j Community 2026.10.2 on Debian 13, five nodes.
 | `collector/` | `neo4j-metrics` and its systemd service and timer (every 30 s) |
 | `replication/` | `neo4j-export`, `neo4j-standby-load`, `neo4j-promote`, units, `neo4j-repl.conf.example` |
 | `dashboards/neo4j-community.json` | the Grafana dashboard, ready to import or provision |
-| `tools/make-dashboard.py` | generates it; optional HAProxy and TLS-probe rows |
+| `tools/make-dashboard.py` | generates it |
 | `tools/verify-queries.py` | runs every panel query against your Prometheus |
 | `ansible/` | `neo4j.yml`, `neo4j-metrics.yml`, `inventory.example.ini` |
 | `examples/prometheus.yml` | the scrape job |
@@ -73,13 +73,11 @@ The replication panels stay empty without the replication scripts.
 ## Dashboard
 
 Import `dashboards/neo4j-community.json`, or provision it from a file. Variables: **Datasource**, **Job** (your
-node_exporter job), **Instance** (one or all nodes), **Data mount point** (for the free-disk panel).
+node_exporter job), **Instance** (one or all nodes), **Data mount point** (for the free-disk panel),
+**HAProxy proxy** (name of the proxy in front of Neo4j, default `neo4j`) and **TLS probe** (a blackbox_exporter
+instance on port 7687).
 
-With HAProxy or a blackbox TLS probe in front of Neo4j, generate your own:
-
-```sh
-tools/make-dashboard.py --haproxy neo4j --tls-probe neo4j.example.com:7687
-```
+The *Traffic (HAProxy)* and *TLS probe* rows are optional: without HAProxy or a blackbox probe they show no data.
 
 Check it against your Prometheus (empty panels are listed by name):
 

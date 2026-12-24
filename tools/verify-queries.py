@@ -16,14 +16,17 @@ ap.add_argument("--dashboard", default=os.path.join(os.path.dirname(os.path.absp
 ap.add_argument("--job", default="node_exporter")
 ap.add_argument("--instance", default=".*")
 ap.add_argument("--data-mount", default="/")
+ap.add_argument("--haproxy", default="neo4j")
+ap.add_argument("--tls-probe", default=".*:7687")
 args = ap.parse_args()
-values = {"job": args.job, "instance": args.instance, "data_mount": args.data_mount}
+values = {"job": args.job, "instance": args.instance, "data_mount": args.data_mount, "haproxy": args.haproxy,
+          "tls_probe": args.tls_probe}
 
 dash = json.load(open(args.dashboard))
 queries = [(p.get("title"), t["expr"]) for p in dash["panels"] for t in p.get("targets", [])]
 errors, empty = [], []
 for title, expr in queries:
-    q = re.sub(r"\$(\w+)", lambda g: values.get(g.group(1), g.group(0)), expr)
+    q = re.sub(r"\$(\w+)", lambda g: values.get(g.group(1), g.group(0)), expr.replace('instance="$tls_probe"', 'instance=~"$tls_probe"'))
     try:
         url = args.prom.rstrip("/") + "/api/v1/query?" + urllib.parse.urlencode({"query": q})
         if not json.load(urllib.request.urlopen(url, timeout=30))["data"]["result"]:

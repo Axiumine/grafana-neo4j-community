@@ -81,6 +81,8 @@ neo4j_ce_backup_relationships ${before#*,}
 neo4j_ce_backup_bytes $(stat -c %s "$dir/neo4j.cypher.gz")
 # TYPE neo4j_ce_backup_duration_seconds gauge
 neo4j_ce_backup_duration_seconds $(( $(date +%s) - t_start ))
+# TYPE neo4j_ce_backup_tries gauge
+neo4j_ce_backup_tries $try
 # TYPE neo4j_ce_backup_push_ok gauge
 $push
 EOM
