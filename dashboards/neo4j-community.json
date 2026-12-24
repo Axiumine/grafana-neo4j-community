@@ -137,9 +137,11 @@
       "type": "prometheus",
       "uid": "${datasource}"
      },
-     "expr": "neo4j_ce_service_active{job=\"$job\",instance=~\"$instance\"} == 1",
+     "expr": "neo4j_ce_service_active{job=\"$job\",instance=~\"$instance\"} == 1 or on() label_replace(vector(0), \"instance\", \"none\", \"\", \"\")",
      "refId": "A",
-     "legendFormat": "{{instance}}"
+     "legendFormat": "{{instance}}",
+     "instant": true,
+     "range": false
     }
    ],
    "options": {
@@ -163,8 +165,12 @@
       "mode": "absolute",
       "steps": [
        {
-        "color": "green",
+        "color": "red",
         "value": null
+       },
+       {
+        "color": "green",
+        "value": 1
        }
       ]
      }
@@ -195,7 +201,9 @@
      },
      "expr": "sum(neo4j_ce_service_active{job=\"$job\",instance=~\"$instance\"})",
      "refId": "A",
-     "legendFormat": ""
+     "legendFormat": "",
+     "instant": true,
+     "range": false
     }
    ],
    "options": {
@@ -259,7 +267,9 @@
      },
      "expr": "max(neo4j_ce_up{job=\"$job\",instance=~\"$instance\"})",
      "refId": "A",
-     "legendFormat": ""
+     "legendFormat": "",
+     "instant": true,
+     "range": false
     }
    ],
    "options": {
@@ -331,7 +341,9 @@
      },
      "expr": "max(neo4j_ce_query_seconds{job=\"$job\",instance=~\"$instance\"})",
      "refId": "A",
-     "legendFormat": ""
+     "legendFormat": "",
+     "instant": true,
+     "range": false
     }
    ],
    "options": {
@@ -396,7 +408,9 @@
      },
      "expr": "sum(neo4j_ce_transactions_active{job=\"$job\",instance=~\"$instance\"})",
      "refId": "A",
-     "legendFormat": ""
+     "legendFormat": "",
+     "instant": true,
+     "range": false
     }
    ],
    "options": {
@@ -456,7 +470,9 @@
      },
      "expr": "max(neo4j_ce_jvm_heap_bytes{job=\"$job\",instance=~\"$instance\",area=\"used\"} / ignoring(area) neo4j_ce_jvm_heap_bytes{job=\"$job\",instance=~\"$instance\",area=\"max\"})",
      "refId": "A",
-     "legendFormat": ""
+     "legendFormat": "",
+     "instant": true,
+     "range": false
     }
    ],
    "options": {
@@ -521,7 +537,9 @@
      },
      "expr": "max(time() - neo4j_ce_collector_last_run_timestamp_seconds{job=\"$job\",instance=~\"$instance\"})",
      "refId": "A",
-     "legendFormat": ""
+     "legendFormat": "",
+     "instant": true,
+     "range": false
     }
    ],
    "options": {
@@ -659,7 +677,9 @@
      },
      "expr": "max by (label) (neo4j_ce_label_nodes{job=\"$job\",instance=~\"$instance\"})",
      "refId": "A",
-     "legendFormat": "{{label}}"
+     "legendFormat": "{{label}}",
+     "instant": true,
+     "range": false
     }
    ],
    "options": {
@@ -716,7 +736,9 @@
      },
      "expr": "max by (type) (neo4j_ce_reltype_relationships{job=\"$job\",instance=~\"$instance\"})",
      "refId": "A",
-     "legendFormat": "{{type}}"
+     "legendFormat": "{{type}}",
+     "instant": true,
+     "range": false
     }
    ],
    "options": {
@@ -773,7 +795,9 @@
      },
      "expr": "sum(max by (type, state) (neo4j_ce_indexes{job=\"$job\",instance=~\"$instance\"}))",
      "refId": "A",
-     "legendFormat": "indexes"
+     "legendFormat": "indexes",
+     "instant": true,
+     "range": false
     },
     {
      "datasource": {
@@ -782,7 +806,9 @@
      },
      "expr": "sum(max by (type, state) (neo4j_ce_indexes{job=\"$job\",instance=~\"$instance\",state!=\"ONLINE\"})) or vector(0)",
      "refId": "B",
-     "legendFormat": "not online"
+     "legendFormat": "not online",
+     "instant": true,
+     "range": false
     },
     {
      "datasource": {
@@ -791,7 +817,9 @@
      },
      "expr": "max(neo4j_ce_constraints{job=\"$job\",instance=~\"$instance\"})",
      "refId": "C",
-     "legendFormat": "constraints"
+     "legendFormat": "constraints",
+     "instant": true,
+     "range": false
     }
    ],
    "options": {
@@ -847,7 +875,9 @@
      },
      "expr": "max by (database) (neo4j_ce_database_online{job=\"$job\",instance=~\"$instance\"})",
      "refId": "A",
-     "legendFormat": "{{database}}"
+     "legendFormat": "{{database}}",
+     "instant": true,
+     "range": false
     }
    ],
    "options": {
@@ -919,7 +949,9 @@
      },
      "expr": "neo4j_ce_version_info{job=\"$job\",instance=~\"$instance\"} == 1",
      "refId": "A",
-     "legendFormat": "{{version}} {{edition}}"
+     "legendFormat": "{{version}} {{edition}}",
+     "instant": true,
+     "range": false
     }
    ],
    "options": {
@@ -988,7 +1020,9 @@
      },
      "expr": "sum(haproxy_server_status{proxy=\"$haproxy\",state=\"UP\"})",
      "refId": "A",
-     "legendFormat": ""
+     "legendFormat": "",
+     "instant": true,
+     "range": false
     }
    ],
    "options": {
@@ -1052,7 +1086,9 @@
      },
      "expr": "max by (server) (haproxy_server_status{proxy=\"$haproxy\",state=\"UP\"})",
      "refId": "A",
-     "legendFormat": "{{server}}"
+     "legendFormat": "{{server}}",
+     "instant": true,
+     "range": false
     }
    ],
    "options": {
@@ -1124,7 +1160,9 @@
      },
      "expr": "sum(haproxy_frontend_current_sessions{proxy=\"$haproxy\"})",
      "refId": "A",
-     "legendFormat": ""
+     "legendFormat": "",
+     "instant": true,
+     "range": false
     }
    ],
    "options": {
@@ -2064,7 +2102,9 @@
      },
      "expr": "time() - max(neo4j_ce_backup_last_success_timestamp_seconds{job=\"$job\",instance=~\"$instance\"})",
      "refId": "A",
-     "legendFormat": ""
+     "legendFormat": "",
+     "instant": true,
+     "range": false
     }
    ],
    "options": {
@@ -2128,7 +2168,9 @@
      },
      "expr": "max(neo4j_ce_backup_nodes{job=\"$job\",instance=~\"$instance\"})",
      "refId": "A",
-     "legendFormat": "nodes"
+     "legendFormat": "nodes",
+     "instant": true,
+     "range": false
     },
     {
      "datasource": {
@@ -2137,7 +2179,9 @@
      },
      "expr": "max(neo4j_ce_backup_relationships{job=\"$job\",instance=~\"$instance\"})",
      "refId": "B",
-     "legendFormat": "relationships"
+     "legendFormat": "relationships",
+     "instant": true,
+     "range": false
     }
    ],
    "options": {
@@ -2193,7 +2237,9 @@
      },
      "expr": "max(neo4j_ce_backup_bytes{job=\"$job\",instance=~\"$instance\"})",
      "refId": "A",
-     "legendFormat": ""
+     "legendFormat": "",
+     "instant": true,
+     "range": false
     }
    ],
    "options": {
@@ -2249,7 +2295,9 @@
      },
      "expr": "max(neo4j_ce_backup_tries{job=\"$job\",instance=~\"$instance\"})",
      "refId": "A",
-     "legendFormat": ""
+     "legendFormat": "",
+     "instant": true,
+     "range": false
     }
    ],
    "options": {
@@ -2313,7 +2361,9 @@
      },
      "expr": "min by (target) (neo4j_ce_backup_push_ok{job=\"$job\",instance=~\"$instance\"})",
      "refId": "A",
-     "legendFormat": "{{target}}"
+     "legendFormat": "{{target}}",
+     "instant": true,
+     "range": false
     }
    ],
    "options": {
@@ -2385,7 +2435,9 @@
      },
      "expr": "time() - neo4j_ce_standby_loaded_timestamp_seconds{job=\"$job\",instance=~\"$instance\"}",
      "refId": "A",
-     "legendFormat": "{{instance}}"
+     "legendFormat": "{{instance}}",
+     "instant": true,
+     "range": false
     }
    ],
    "options": {
@@ -2662,7 +2714,9 @@
      },
      "expr": "probe_success{instance=\"$tls_probe\"}",
      "refId": "A",
-     "legendFormat": ""
+     "legendFormat": "",
+     "instant": true,
+     "range": false
     }
    ],
    "options": {
@@ -2734,7 +2788,9 @@
      },
      "expr": "(probe_ssl_earliest_cert_expiry{instance=\"$tls_probe\"} - time()) / 86400",
      "refId": "A",
-     "legendFormat": ""
+     "legendFormat": "",
+     "instant": true,
+     "range": false
     }
    ],
    "options": {
