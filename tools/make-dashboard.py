@@ -44,6 +44,12 @@ def tgt(expr, legend="", ref="A", instant=False):
     return t
 
 
+def now(targets):
+    """Tiles show the current value: a range query would also list nodes that ran only earlier in the time range,
+    for example standbys during their nightly load."""
+    return [{**t, "instant": True, "range": False} for t in targets]
+
+
 def row(title, y):
     panels.append({"type": "row", "title": title, "id": nid(), "collapsed": False, "gridPos": {"h": 1, "w": 24, "x": 0, "y": y}, "panels": []})
 
@@ -61,7 +67,7 @@ def stat(title, targets, x, y, w=3, h=4, unit="none", mappings=None, th=None, te
     if decimals is not None:
         d["decimals"] = decimals
     panels.append({"type": "stat", "title": title, "id": nid(), "datasource": DS, "description": desc,
-                   "gridPos": {"h": h, "w": w, "x": x, "y": y}, "targets": targets,
+                   "gridPos": {"h": h, "w": w, "x": x, "y": y}, "targets": now(targets),
                    "options": {"colorMode": color, "graphMode": "none", "textMode": text, "justifyMode": "center",
                                "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False}},
                    "fieldConfig": {"defaults": d, "overrides": []}})
@@ -83,7 +89,7 @@ def ts(title, targets, x, y, w=8, h=8, unit="short", desc="", stack=False, overr
 
 def bars(title, targets, x, y, w=6, h=8, desc=""):
     panels.append({"type": "bargauge", "title": title, "id": nid(), "datasource": DS, "description": desc,
-                   "gridPos": {"h": h, "w": w, "x": x, "y": y}, "targets": targets,
+                   "gridPos": {"h": h, "w": w, "x": x, "y": y}, "targets": now(targets),
                    "options": {"orientation": "horizontal", "displayMode": "gradient", "showUnfilled": True, "minVizHeight": 10,
                                "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False}, "namePlacement": "left"},
                    "fieldConfig": {"defaults": {"unit": "short", "min": 0, "thresholds": steps((None, "blue"))}, "overrides": []}})

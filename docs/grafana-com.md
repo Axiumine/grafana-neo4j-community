@@ -4,7 +4,7 @@ Monitoring for Neo4j **Community** edition, which has no metrics endpoint (the `
 The dashboard reads `neo4j_ce_*` series written by a small collector for node_exporter, so **it needs that collector**:
 it does not work with Neo4j's own metrics.
 
-Collector, replication scripts and Ansible playbooks: <https://github.com/Axiumine/grafana-neo4j-community>
+Collector, replication scripts and Ansible playbooks: [github.com/Axiumine/grafana-neo4j-community](https://github.com/Axiumine/grafana-neo4j-community)
 
 ## Panels
 
