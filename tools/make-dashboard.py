@@ -3,19 +3,20 @@
 
 Neo4j Community has no metrics endpoint (neo4j_* metrics need Enterprise), so the dashboard is built from the
 neo4j_ce_* series that collector/neo4j-metrics and the replication scripts write for node_exporter, plus
-node_exporter's own host metrics. Optionally from HAProxy and a blackbox TLS probe in front of Neo4j.
+node_exporter's own host metrics. The HAProxy and TLS probe rows need HAProxy and a blackbox_exporter probe
+in front of Neo4j; their names are dashboard variables, and without them those rows show no data.
 
     tools/make-dashboard.py                                  # dashboards/neo4j-community.json
-    tools/make-dashboard.py --haproxy neo4j                  # add rows for the HAProxy proxy named "neo4j"
-    tools/make-dashboard.py --tls-probe neo4j.example:7687   # add rows for a blackbox_exporter TLS probe
+    tools/make-dashboard.py --haproxy bolt                   # other default for the "HAProxy proxy" variable
+    tools/make-dashboard.py --tls-probe neo4j.example:7687   # default for the "TLS probe" variable
 """
 import argparse
 import json
 import os
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-ap.add_argument("--haproxy", metavar="PROXY", help="HAProxy frontend/backend name in front of Neo4j")
-ap.add_argument("--tls-probe", metavar="INSTANCE", help="instance label of a blackbox_exporter TLS probe")
+ap.add_argument("--haproxy", default="neo4j", metavar="PROXY", help="default of the \"HAProxy proxy\" variable")
+ap.add_argument("--tls-probe", metavar="INSTANCE", help="default of the \"TLS probe\" variable (else: first probed instance on port 7687)")
 ap.add_argument("--data-mount", default="/", metavar="PATH", help="default of the \"Data mount point\" variable")
 ap.add_argument("--output", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "dashboards", "neo4j-community.json"))
 args = ap.parse_args()
@@ -67,7 +68,7 @@ def stat(title, targets, x, y, w=3, h=4, unit="none", mappings=None, th=None, te
 
 
 def ts(title, targets, x, y, w=8, h=8, unit="short", desc="", stack=False, overrides=None, minv=None):
-    custom = {"lineWidth": 2, "fillOpacity": 10, "showPoints": "never", "spanNulls": True}
+    custom = {"lineWidth": 2, "fillOpacity": 30, "gradientMode": "opacity", "showPoints": "never", "spanNulls": True}
     if stack:
         custom["stacking"] = {"mode": "normal", "group": "A"}
     d = {"unit": unit, "custom": custom}
@@ -134,25 +135,33 @@ stat("Version", [tgt(m("neo4j_ce_version_info") + " == 1", "{{version}} {{editio
 y += 4
 
 # ---------------------------------------------------------------- traffic (optional)
-if args.haproxy:
-    p = f'proxy="{args.haproxy}"'
-    section("Traffic (HAProxy)")
-    ts("Sessions", [tgt(f"sum(haproxy_frontend_current_sessions{{{p}}})", "listener", "A"),
-                    tgt(f"max by (server) (haproxy_server_current_sessions{{{p}}})", "{{server}}", "B")], 0, y, minv=0)
-    ts("New connections / s", [tgt(f"sum(rate(haproxy_frontend_connections_total{{{p}}}[5m]))", "connections/s")], 8, y, unit="cps", minv=0)
-    ts("Bytes / s", [tgt(f"sum(rate(haproxy_frontend_bytes_in_total{{{p}}}[5m]))", "from clients", "A"),
-                     tgt(f"sum(rate(haproxy_frontend_bytes_out_total{{{p}}}[5m]))", "to clients", "B")], 16, y, unit="Bps", minv=0)
-    y += 8
-    panels.append({"type": "state-timeline", "title": "Server state", "id": nid(), "datasource": DS,
-                   "gridPos": {"h": 8, "w": 12, "x": 0, "y": y},
-                   "targets": [tgt(f'max by (server) (haproxy_server_status{{{p},state="UP"}})', "{{server}}")],
-                   "options": {"showValue": "never", "mergeValues": True, "rowHeight": 0.8, "legend": {"showLegend": False}},
-                   "fieldConfig": {"defaults": {"mappings": vmap((1, "UP", "green"), (0, "down / stopped", "#6e6e6e")),
-                                                "thresholds": steps((None, "green")), "color": {"mode": "thresholds"}}, "overrides": []}})
-    ts("Errors (5 min)", [tgt(f"sum by (server) (increase(haproxy_server_check_failures_total{{{p}}}[5m]))", "check failures {{server}}", "A"),
-                          tgt(f"sum by (server) (increase(haproxy_server_connection_errors_total{{{p}}}[5m]))", "connection errors {{server}}", "B")],
-       12, y, w=12, minv=0, desc="Check failures of stopped standbys are normal")
-    y += 8
+p = 'proxy="$haproxy"'
+section("Traffic (HAProxy)")
+stat("Backends up", [tgt(f'sum(haproxy_server_status{{{p},state="UP"}})')], 0, y, w=4, th=steps((None, "red"), (1, "green"), (2, "orange")),
+     desc="Must be 1: only the active node passes the health check")
+stat("Backends", [tgt(f'max by (server) (haproxy_server_status{{{p},state="UP"}})', "{{server}}")], 4, y, w=16, text="value_and_name",
+     mappings=vmap((1, "UP", "green"), (0, "stopped", "blue")), desc="A cold standby is stopped, except during its nightly load")
+stat("Client sessions", [tgt(f"sum(haproxy_frontend_current_sessions{{{p}}})")], 20, y, w=4, th=steps((None, "blue")))
+y += 4
+ts("Sessions", [tgt(f"sum(haproxy_frontend_current_sessions{{{p}}})", "listener", "A"),
+                tgt(f"max by (server) (haproxy_server_current_sessions{{{p}}})", "{{server}}", "B")], 0, y, minv=0)
+ts("New connections / s", [tgt(f"sum(rate(haproxy_frontend_connections_total{{{p}}}[5m]))", "connections/s")], 8, y, unit="cps", minv=0)
+ts("Bytes / s", [tgt(f"sum(rate(haproxy_frontend_bytes_in_total{{{p}}}[5m]))", "from clients", "A"),
+                 tgt(f"sum(rate(haproxy_frontend_bytes_out_total{{{p}}}[5m]))", "to clients", "B")], 16, y, unit="Bps", minv=0)
+y += 8
+panels.append({"type": "state-timeline", "title": "Server state", "id": nid(), "datasource": DS,
+               "gridPos": {"h": 8, "w": 8, "x": 0, "y": y},
+               "targets": [tgt(f'max by (server) (haproxy_server_status{{{p},state="UP"}})', "{{server}}")],
+               "options": {"showValue": "never", "mergeValues": True, "rowHeight": 0.8, "legend": {"showLegend": False}},
+               "fieldConfig": {"defaults": {"mappings": vmap((1, "UP", "green"), (0, "down / stopped", "#6e6e6e")),
+                                            "thresholds": steps((None, "#6e6e6e"), (1, "green")), "color": {"mode": "thresholds"}}, "overrides": []}})
+ts("Health check time per server", [tgt(f"max by (server) (haproxy_server_check_duration_seconds{{{p}}})", "{{server}}")],
+   8, y, unit="s", minv=0)
+ts("Errors (5 min)", [tgt(f"sum by (server) (increase(haproxy_server_check_failures_total{{{p}}}[5m]))", "check failures {{server}}", "A"),
+                      tgt(f"sum by (server) (increase(haproxy_server_connection_errors_total{{{p}}}[5m]))", "connection errors {{server}}", "B"),
+                      tgt(f"sum(increase(haproxy_frontend_denied_connections_total{{{p}}}[5m]))", "denied", "C")],
+   16, y, minv=0, desc="Check failures of stopped standbys are normal")
+y += 8
 
 # ---------------------------------------------------------------- JVM + process
 section("JVM and process (active node)")
@@ -182,7 +191,9 @@ stat("Last online export", [tgt("time() - max(" + m("neo4j_ce_backup_last_succes
 stat("Last export holds", [tgt("max(" + m("neo4j_ce_backup_nodes") + ")", "nodes", "A"),
                            tgt("max(" + m("neo4j_ce_backup_relationships") + ")", "relationships", "B")], 4, y, w=5, text="value_and_name", color="value")
 stat("Export size (gzip)", [tgt("max(" + m("neo4j_ce_backup_bytes") + ")")], 9, y, w=3, unit="bytes", color="value")
-stat("Pushes to standbys", [tgt("min by (target) (" + m("neo4j_ce_backup_push_ok") + ")", "{{target}}")], 12, y, w=12, text="value_and_name",
+stat("Export tries", [tgt("max(" + m("neo4j_ce_backup_tries") + ")")], 12, y, w=3, th=steps((None, "green"), (2, "orange"), (3, "red")),
+     desc="1 = nobody wrote during the export; more = it was repeated because the counts changed")
+stat("Pushes to standbys", [tgt("min by (target) (" + m("neo4j_ce_backup_push_ok") + ")", "{{target}}")], 15, y, w=9, text="value_and_name",
      mappings=vmap((1, "OK", "green"), (0, "FAILED", "red")))
 y += 4
 stat("Time since each standby was loaded", [tgt("time() - " + m("neo4j_ce_standby_loaded_timestamp_seconds"), "{{instance}}")], 0, y, w=24,
@@ -198,13 +209,12 @@ ts("Export size and run time", [tgt("max(" + m("neo4j_ce_backup_bytes") + ")", "
 y += 8
 
 # ---------------------------------------------------------------- TLS probe (optional)
-if args.tls_probe:
-    i = f'instance="{args.tls_probe}"'
-    section("TLS probe (blackbox_exporter)")
-    ts("Probe time", [tgt(f"probe_duration_seconds{{{i}}}", "probe")], 0, y, w=16, unit="s", minv=0)
-    stat("Probe", [tgt(f"probe_success{{{i}}}")], 16, y, w=4, h=8, mappings=UPDOWN)
-    stat("Certificate days left", [tgt(f"(probe_ssl_earliest_cert_expiry{{{i}}} - time()) / 86400")], 20, y, w=4, h=8, unit="d", decimals=0,
-         th=steps((None, "red"), (7, "orange"), (20, "green")))
+i = 'instance="$tls_probe"'
+section("TLS probe (blackbox_exporter)")
+ts("Probe time", [tgt(f"probe_duration_seconds{{{i}}}", "probe")], 0, y, w=16, unit="s", minv=0)
+stat("Probe", [tgt(f"probe_success{{{i}}}")], 16, y, w=4, h=8, mappings=UPDOWN)
+stat("Certificate days left", [tgt(f"(probe_ssl_earliest_cert_expiry{{{i}}} - time()) / 86400")], 20, y, w=4, h=8, unit="d", decimals=0,
+     th=steps((None, "red"), (7, "orange"), (20, "green")))
 
 
 def var(name, label, query, **kw):
@@ -217,12 +227,16 @@ def var(name, label, query, **kw):
 templating = [
     {"name": "datasource", "label": "Datasource", "type": "datasource", "query": "prometheus", "hide": 0, "current": {}},
     var("job", "Job", "label_values(neo4j_ce_up, job)"),
-    var("instance", "Instance", 'label_values(neo4j_ce_up{job="$job"}, instance)', multi=True, includeAll=True, allValue=".*",
+    var("instance", "Instance", 'label_values(neo4j_ce_up{job="$job"}, instance)', multi=True, includeAll=True,
         current={"text": "All", "value": "$__all"}),
     {"name": "data_mount", "label": "Data mount point", "type": "textbox", "query": args.data_mount, "hide": 0,
      "current": {"text": args.data_mount, "value": args.data_mount}},
+    {"name": "haproxy", "label": "HAProxy proxy", "type": "textbox", "query": args.haproxy, "hide": 0,
+     "current": {"text": args.haproxy, "value": args.haproxy}},
+    var("tls_probe", "TLS probe", "label_values(probe_ssl_earliest_cert_expiry, instance)", regex="/:7687$/",
+        current={"text": args.tls_probe, "value": args.tls_probe} if args.tls_probe else {}),
 ]
-d = {"uid": "neo4j-community", "title": "Neo4j (Community)", "tags": ["neo4j"], "editable": True,
+d = {"uid": "neo4j-community", "title": "Neo4j (Community)", "tags": ["Axiumine", "neo4j"], "editable": True,
      "description": "Neo4j Community: one active node and cold standbys. Metrics from neo4j-metrics and the replication "
                     "scripts through node_exporter. https://github.com/Axiumine/grafana-neo4j-community",
      "timezone": "browser", "refresh": "30s", "time": {"from": "now-6h", "to": "now"}, "schemaVersion": 41, "version": 1,

@@ -2,6 +2,7 @@
  "uid": "neo4j-community",
  "title": "Neo4j (Community)",
  "tags": [
+  "Axiumine",
   "neo4j"
  ],
  "editable": true,
@@ -53,7 +54,6 @@
     "hide": 0,
     "multi": true,
     "includeAll": true,
-    "allValue": ".*",
     "current": {
      "text": "All",
      "value": "$__all"
@@ -69,6 +69,33 @@
      "text": "/",
      "value": "/"
     }
+   },
+   {
+    "name": "haproxy",
+    "label": "HAProxy proxy",
+    "type": "textbox",
+    "query": "neo4j",
+    "hide": 0,
+    "current": {
+     "text": "neo4j",
+     "value": "neo4j"
+    }
+   },
+   {
+    "name": "tls_probe",
+    "label": "TLS probe",
+    "type": "query",
+    "datasource": {
+     "type": "prometheus",
+     "uid": "${datasource}"
+    },
+    "query": "label_values(probe_ssl_earliest_cert_expiry, instance)",
+    "definition": "label_values(probe_ssl_earliest_cert_expiry, instance)",
+    "refresh": 2,
+    "sort": 1,
+    "hide": 0,
+    "regex": "/:7687$/",
+    "current": {}
    }
   ]
  },
@@ -599,7 +626,8 @@
      "unit": "short",
      "custom": {
       "lineWidth": 2,
-      "fillOpacity": 10,
+      "fillOpacity": 30,
+      "gradientMode": "opacity",
       "showPoints": "never",
       "spanNulls": true
      },
@@ -926,7 +954,7 @@
   },
   {
    "type": "row",
-   "title": "JVM and process (active node)",
+   "title": "Traffic (HAProxy)",
    "id": 16,
    "collapsed": false,
    "gridPos": {
@@ -938,9 +966,582 @@
    "panels": []
   },
   {
+   "type": "stat",
+   "title": "Backends up",
+   "id": 17,
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "description": "Must be 1: only the active node passes the health check",
+   "gridPos": {
+    "h": 4,
+    "w": 4,
+    "x": 0,
+    "y": 19
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "sum(haproxy_server_status{proxy=\"$haproxy\",state=\"UP\"})",
+     "refId": "A",
+     "legendFormat": ""
+    }
+   ],
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "auto",
+    "justifyMode": "center",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red",
+        "value": null
+       },
+       {
+        "color": "green",
+        "value": 1
+       },
+       {
+        "color": "orange",
+        "value": 2
+       }
+      ]
+     }
+    },
+    "overrides": []
+   }
+  },
+  {
+   "type": "stat",
+   "title": "Backends",
+   "id": 18,
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "description": "A cold standby is stopped, except during its nightly load",
+   "gridPos": {
+    "h": 4,
+    "w": 16,
+    "x": 4,
+    "y": 19
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "max by (server) (haproxy_server_status{proxy=\"$haproxy\",state=\"UP\"})",
+     "refId": "A",
+     "legendFormat": "{{server}}"
+    }
+   ],
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "value_and_name",
+    "justifyMode": "center",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "1": {
+         "text": "UP",
+         "color": "green",
+         "index": 0
+        },
+        "0": {
+         "text": "stopped",
+         "color": "blue",
+         "index": 1
+        }
+       }
+      }
+     ],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   }
+  },
+  {
+   "type": "stat",
+   "title": "Client sessions",
+   "id": 19,
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "description": "",
+   "gridPos": {
+    "h": 4,
+    "w": 4,
+    "x": 20,
+    "y": 19
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "sum(haproxy_frontend_current_sessions{proxy=\"$haproxy\"})",
+     "refId": "A",
+     "legendFormat": ""
+    }
+   ],
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "auto",
+    "justifyMode": "center",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "blue",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "Sessions",
+   "id": 20,
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "description": "",
+   "gridPos": {
+    "h": 8,
+    "w": 8,
+    "x": 0,
+    "y": 23
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "sum(haproxy_frontend_current_sessions{proxy=\"$haproxy\"})",
+     "refId": "A",
+     "legendFormat": "listener"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "max by (server) (haproxy_server_current_sessions{proxy=\"$haproxy\"})",
+     "refId": "B",
+     "legendFormat": "{{server}}"
+    }
+   ],
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 30,
+      "gradientMode": "opacity",
+      "showPoints": "never",
+      "spanNulls": true
+     },
+     "min": 0
+    },
+    "overrides": []
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "New connections / s",
+   "id": 21,
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "description": "",
+   "gridPos": {
+    "h": 8,
+    "w": 8,
+    "x": 8,
+    "y": 23
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "sum(rate(haproxy_frontend_connections_total{proxy=\"$haproxy\"}[5m]))",
+     "refId": "A",
+     "legendFormat": "connections/s"
+    }
+   ],
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "cps",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 30,
+      "gradientMode": "opacity",
+      "showPoints": "never",
+      "spanNulls": true
+     },
+     "min": 0
+    },
+    "overrides": []
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "Bytes / s",
+   "id": 22,
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "description": "",
+   "gridPos": {
+    "h": 8,
+    "w": 8,
+    "x": 16,
+    "y": 23
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "sum(rate(haproxy_frontend_bytes_in_total{proxy=\"$haproxy\"}[5m]))",
+     "refId": "A",
+     "legendFormat": "from clients"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "sum(rate(haproxy_frontend_bytes_out_total{proxy=\"$haproxy\"}[5m]))",
+     "refId": "B",
+     "legendFormat": "to clients"
+    }
+   ],
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "Bps",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 30,
+      "gradientMode": "opacity",
+      "showPoints": "never",
+      "spanNulls": true
+     },
+     "min": 0
+    },
+    "overrides": []
+   }
+  },
+  {
+   "type": "state-timeline",
+   "title": "Server state",
+   "id": 23,
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 8,
+    "x": 0,
+    "y": 31
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "max by (server) (haproxy_server_status{proxy=\"$haproxy\",state=\"UP\"})",
+     "refId": "A",
+     "legendFormat": "{{server}}"
+    }
+   ],
+   "options": {
+    "showValue": "never",
+    "mergeValues": true,
+    "rowHeight": 0.8,
+    "legend": {
+     "showLegend": false
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "1": {
+         "text": "UP",
+         "color": "green",
+         "index": 0
+        },
+        "0": {
+         "text": "down / stopped",
+         "color": "#6e6e6e",
+         "index": 1
+        }
+       }
+      }
+     ],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#6e6e6e",
+        "value": null
+       },
+       {
+        "color": "green",
+        "value": 1
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     }
+    },
+    "overrides": []
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "Health check time per server",
+   "id": 24,
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "description": "",
+   "gridPos": {
+    "h": 8,
+    "w": 8,
+    "x": 8,
+    "y": 31
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "max by (server) (haproxy_server_check_duration_seconds{proxy=\"$haproxy\"})",
+     "refId": "A",
+     "legendFormat": "{{server}}"
+    }
+   ],
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 30,
+      "gradientMode": "opacity",
+      "showPoints": "never",
+      "spanNulls": true
+     },
+     "min": 0
+    },
+    "overrides": []
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "Errors (5 min)",
+   "id": 25,
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "description": "Check failures of stopped standbys are normal",
+   "gridPos": {
+    "h": 8,
+    "w": 8,
+    "x": 16,
+    "y": 31
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "sum by (server) (increase(haproxy_server_check_failures_total{proxy=\"$haproxy\"}[5m]))",
+     "refId": "A",
+     "legendFormat": "check failures {{server}}"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "sum by (server) (increase(haproxy_server_connection_errors_total{proxy=\"$haproxy\"}[5m]))",
+     "refId": "B",
+     "legendFormat": "connection errors {{server}}"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "sum(increase(haproxy_frontend_denied_connections_total{proxy=\"$haproxy\"}[5m]))",
+     "refId": "C",
+     "legendFormat": "denied"
+    }
+   ],
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 30,
+      "gradientMode": "opacity",
+      "showPoints": "never",
+      "spanNulls": true
+     },
+     "min": 0
+    },
+    "overrides": []
+   }
+  },
+  {
+   "type": "row",
+   "title": "JVM and process (active node)",
+   "id": 26,
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 39
+   },
+   "panels": []
+  },
+  {
    "type": "timeseries",
    "title": "JVM heap",
-   "id": 17,
+   "id": 27,
    "datasource": {
     "type": "prometheus",
     "uid": "${datasource}"
@@ -950,7 +1551,7 @@
     "h": 8,
     "w": 8,
     "x": 0,
-    "y": 19
+    "y": 40
    },
    "targets": [
     {
@@ -979,7 +1580,8 @@
      "unit": "bytes",
      "custom": {
       "lineWidth": 2,
-      "fillOpacity": 10,
+      "fillOpacity": 30,
+      "gradientMode": "opacity",
       "showPoints": "never",
       "spanNulls": true
      },
@@ -991,7 +1593,7 @@
   {
    "type": "timeseries",
    "title": "Process memory (cgroup)",
-   "id": 18,
+   "id": 28,
    "datasource": {
     "type": "prometheus",
     "uid": "${datasource}"
@@ -1001,7 +1603,7 @@
     "h": 8,
     "w": 8,
     "x": 8,
-    "y": 19
+    "y": 40
    },
    "targets": [
     {
@@ -1039,7 +1641,8 @@
      "unit": "bytes",
      "custom": {
       "lineWidth": 2,
-      "fillOpacity": 10,
+      "fillOpacity": 30,
+      "gradientMode": "opacity",
       "showPoints": "never",
       "spanNulls": true
      },
@@ -1051,7 +1654,7 @@
   {
    "type": "timeseries",
    "title": "CPU (cores)",
-   "id": 19,
+   "id": 29,
    "datasource": {
     "type": "prometheus",
     "uid": "${datasource}"
@@ -1061,7 +1664,7 @@
     "h": 8,
     "w": 8,
     "x": 16,
-    "y": 19
+    "y": 40
    },
    "targets": [
     {
@@ -1090,7 +1693,8 @@
      "unit": "short",
      "custom": {
       "lineWidth": 2,
-      "fillOpacity": 10,
+      "fillOpacity": 30,
+      "gradientMode": "opacity",
       "showPoints": "never",
       "spanNulls": true
      },
@@ -1102,7 +1706,7 @@
   {
    "type": "timeseries",
    "title": "GC time (share of wall time)",
-   "id": 20,
+   "id": 30,
    "datasource": {
     "type": "prometheus",
     "uid": "${datasource}"
@@ -1112,7 +1716,7 @@
     "h": 8,
     "w": 8,
     "x": 0,
-    "y": 27
+    "y": 48
    },
    "targets": [
     {
@@ -1141,7 +1745,8 @@
      "unit": "percentunit",
      "custom": {
       "lineWidth": 2,
-      "fillOpacity": 10,
+      "fillOpacity": 30,
+      "gradientMode": "opacity",
       "showPoints": "never",
       "spanNulls": true
      },
@@ -1153,7 +1758,7 @@
   {
    "type": "timeseries",
    "title": "GC collections / s",
-   "id": 21,
+   "id": 31,
    "datasource": {
     "type": "prometheus",
     "uid": "${datasource}"
@@ -1163,7 +1768,7 @@
     "h": 8,
     "w": 8,
     "x": 8,
-    "y": 27
+    "y": 48
    },
    "targets": [
     {
@@ -1192,7 +1797,8 @@
      "unit": "short",
      "custom": {
       "lineWidth": 2,
-      "fillOpacity": 10,
+      "fillOpacity": 30,
+      "gradientMode": "opacity",
       "showPoints": "never",
       "spanNulls": true
      },
@@ -1204,7 +1810,7 @@
   {
    "type": "timeseries",
    "title": "JVM threads",
-   "id": 22,
+   "id": 32,
    "datasource": {
     "type": "prometheus",
     "uid": "${datasource}"
@@ -1214,7 +1820,7 @@
     "h": 8,
     "w": 8,
     "x": 16,
-    "y": 27
+    "y": 48
    },
    "targets": [
     {
@@ -1243,7 +1849,8 @@
      "unit": "short",
      "custom": {
       "lineWidth": 2,
-      "fillOpacity": 10,
+      "fillOpacity": 30,
+      "gradientMode": "opacity",
       "showPoints": "never",
       "spanNulls": true
      },
@@ -1255,20 +1862,20 @@
   {
    "type": "row",
    "title": "Storage and host",
-   "id": 23,
+   "id": 33,
    "collapsed": false,
    "gridPos": {
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 35
+    "y": 56
    },
    "panels": []
   },
   {
    "type": "timeseries",
    "title": "Disk used per database",
-   "id": 24,
+   "id": 34,
    "datasource": {
     "type": "prometheus",
     "uid": "${datasource}"
@@ -1278,7 +1885,7 @@
     "h": 8,
     "w": 12,
     "x": 0,
-    "y": 36
+    "y": 57
    },
    "targets": [
     {
@@ -1307,7 +1914,8 @@
      "unit": "bytes",
      "custom": {
       "lineWidth": 2,
-      "fillOpacity": 10,
+      "fillOpacity": 30,
+      "gradientMode": "opacity",
       "showPoints": "never",
       "spanNulls": true
      },
@@ -1319,7 +1927,7 @@
   {
    "type": "timeseries",
    "title": "Free disk (data mount)",
-   "id": 25,
+   "id": 35,
    "datasource": {
     "type": "prometheus",
     "uid": "${datasource}"
@@ -1329,7 +1937,7 @@
     "h": 8,
     "w": 6,
     "x": 12,
-    "y": 36
+    "y": 57
    },
    "targets": [
     {
@@ -1358,7 +1966,8 @@
      "unit": "bytes",
      "custom": {
       "lineWidth": 2,
-      "fillOpacity": 10,
+      "fillOpacity": 30,
+      "gradientMode": "opacity",
       "showPoints": "never",
       "spanNulls": true
      },
@@ -1370,7 +1979,7 @@
   {
    "type": "timeseries",
    "title": "Free memory (host)",
-   "id": 26,
+   "id": 36,
    "datasource": {
     "type": "prometheus",
     "uid": "${datasource}"
@@ -1380,7 +1989,7 @@
     "h": 8,
     "w": 6,
     "x": 18,
-    "y": 36
+    "y": 57
    },
    "targets": [
     {
@@ -1409,7 +2018,8 @@
      "unit": "bytes",
      "custom": {
       "lineWidth": 2,
-      "fillOpacity": 10,
+      "fillOpacity": 30,
+      "gradientMode": "opacity",
       "showPoints": "never",
       "spanNulls": true
      },
@@ -1421,20 +2031,20 @@
   {
    "type": "row",
    "title": "Replication: online export on the active node, load on the cold standbys",
-   "id": 27,
+   "id": 37,
    "collapsed": false,
    "gridPos": {
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 44
+    "y": 65
    },
    "panels": []
   },
   {
    "type": "stat",
    "title": "Last online export",
-   "id": 28,
+   "id": 38,
    "datasource": {
     "type": "prometheus",
     "uid": "${datasource}"
@@ -1444,7 +2054,7 @@
     "h": 4,
     "w": 4,
     "x": 0,
-    "y": 45
+    "y": 66
    },
    "targets": [
     {
@@ -1498,7 +2108,7 @@
   {
    "type": "stat",
    "title": "Last export holds",
-   "id": 29,
+   "id": 39,
    "datasource": {
     "type": "prometheus",
     "uid": "${datasource}"
@@ -1508,7 +2118,7 @@
     "h": 4,
     "w": 5,
     "x": 4,
-    "y": 45
+    "y": 66
    },
    "targets": [
     {
@@ -1563,7 +2173,7 @@
   {
    "type": "stat",
    "title": "Export size (gzip)",
-   "id": 30,
+   "id": 40,
    "datasource": {
     "type": "prometheus",
     "uid": "${datasource}"
@@ -1573,7 +2183,7 @@
     "h": 4,
     "w": 3,
     "x": 9,
-    "y": 45
+    "y": 66
    },
    "targets": [
     {
@@ -1618,8 +2228,72 @@
   },
   {
    "type": "stat",
+   "title": "Export tries",
+   "id": 41,
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "description": "1 = nobody wrote during the export; more = it was repeated because the counts changed",
+   "gridPos": {
+    "h": 4,
+    "w": 3,
+    "x": 12,
+    "y": 66
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "max(neo4j_ce_backup_tries{job=\"$job\",instance=~\"$instance\"})",
+     "refId": "A",
+     "legendFormat": ""
+    }
+   ],
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "auto",
+    "justifyMode": "center",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 2
+       },
+       {
+        "color": "red",
+        "value": 3
+       }
+      ]
+     }
+    },
+    "overrides": []
+   }
+  },
+  {
+   "type": "stat",
    "title": "Pushes to standbys",
-   "id": 31,
+   "id": 42,
    "datasource": {
     "type": "prometheus",
     "uid": "${datasource}"
@@ -1627,9 +2301,9 @@
    "description": "",
    "gridPos": {
     "h": 4,
-    "w": 12,
-    "x": 12,
-    "y": 45
+    "w": 9,
+    "x": 15,
+    "y": 66
    },
    "targets": [
     {
@@ -1691,7 +2365,7 @@
   {
    "type": "stat",
    "title": "Time since each standby was loaded",
-   "id": 32,
+   "id": 43,
    "datasource": {
     "type": "prometheus",
     "uid": "${datasource}"
@@ -1701,7 +2375,7 @@
     "h": 4,
     "w": 24,
     "x": 0,
-    "y": 49
+    "y": 70
    },
    "targets": [
     {
@@ -1755,7 +2429,7 @@
   {
    "type": "timeseries",
    "title": "Live vs export vs standbys (nodes)",
-   "id": 33,
+   "id": 44,
    "datasource": {
     "type": "prometheus",
     "uid": "${datasource}"
@@ -1765,7 +2439,7 @@
     "h": 8,
     "w": 12,
     "x": 0,
-    "y": 53
+    "y": 74
    },
    "targets": [
     {
@@ -1812,7 +2486,8 @@
      "unit": "short",
      "custom": {
       "lineWidth": 2,
-      "fillOpacity": 10,
+      "fillOpacity": 30,
+      "gradientMode": "opacity",
       "showPoints": "never",
       "spanNulls": true
      },
@@ -1824,7 +2499,7 @@
   {
    "type": "timeseries",
    "title": "Export size and run time",
-   "id": 34,
+   "id": 45,
    "datasource": {
     "type": "prometheus",
     "uid": "${datasource}"
@@ -1834,7 +2509,7 @@
     "h": 8,
     "w": 12,
     "x": 12,
-    "y": 53
+    "y": 74
    },
    "targets": [
     {
@@ -1872,7 +2547,8 @@
      "unit": "bytes",
      "custom": {
       "lineWidth": 2,
-      "fillOpacity": 10,
+      "fillOpacity": 30,
+      "gradientMode": "opacity",
       "showPoints": "never",
       "spanNulls": true
      },
@@ -1896,6 +2572,208 @@
       ]
      }
     ]
+   }
+  },
+  {
+   "type": "row",
+   "title": "TLS probe (blackbox_exporter)",
+   "id": 46,
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 82
+   },
+   "panels": []
+  },
+  {
+   "type": "timeseries",
+   "title": "Probe time",
+   "id": 47,
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "description": "",
+   "gridPos": {
+    "h": 8,
+    "w": 16,
+    "x": 0,
+    "y": 83
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "probe_duration_seconds{instance=\"$tls_probe\"}",
+     "refId": "A",
+     "legendFormat": "probe"
+    }
+   ],
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 30,
+      "gradientMode": "opacity",
+      "showPoints": "never",
+      "spanNulls": true
+     },
+     "min": 0
+    },
+    "overrides": []
+   }
+  },
+  {
+   "type": "stat",
+   "title": "Probe",
+   "id": 48,
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "description": "",
+   "gridPos": {
+    "h": 8,
+    "w": 4,
+    "x": 16,
+    "y": 83
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "probe_success{instance=\"$tls_probe\"}",
+     "refId": "A",
+     "legendFormat": ""
+    }
+   ],
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "auto",
+    "justifyMode": "center",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "1": {
+         "text": "UP",
+         "color": "green",
+         "index": 0
+        },
+        "0": {
+         "text": "DOWN",
+         "color": "red",
+         "index": 1
+        }
+       }
+      }
+     ],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   }
+  },
+  {
+   "type": "stat",
+   "title": "Certificate days left",
+   "id": 49,
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "description": "",
+   "gridPos": {
+    "h": 8,
+    "w": 4,
+    "x": 20,
+    "y": 83
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "(probe_ssl_earliest_cert_expiry{instance=\"$tls_probe\"} - time()) / 86400",
+     "refId": "A",
+     "legendFormat": ""
+    }
+   ],
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "auto",
+    "justifyMode": "center",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "d",
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 7
+       },
+       {
+        "color": "green",
+        "value": 20
+       }
+      ]
+     },
+     "decimals": 0
+    },
+    "overrides": []
    }
   }
  ]
