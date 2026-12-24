@@ -137,7 +137,7 @@
       "type": "prometheus",
       "uid": "${datasource}"
      },
-     "expr": "neo4j_ce_service_active{job=\"$job\",instance=~\"$instance\"} == 1",
+     "expr": "neo4j_ce_service_active{job=\"$job\",instance=~\"$instance\"} == 1 or on() label_replace(vector(0), \"instance\", \"none\", \"\", \"\")",
      "refId": "A",
      "legendFormat": "{{instance}}",
      "instant": true,
@@ -165,8 +165,12 @@
       "mode": "absolute",
       "steps": [
        {
-        "color": "green",
+        "color": "red",
         "value": null
+       },
+       {
+        "color": "green",
+        "value": 1
        }
       ]
      }

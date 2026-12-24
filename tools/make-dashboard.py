@@ -110,8 +110,9 @@ def section(title):
 
 # ---------------------------------------------------------------- status
 section("Status")
-stat("Active node", [tgt(m("neo4j_ce_service_active") + " == 1", "{{instance}}")], 0, y, w=4, text="name",
-     th=steps((None, "green")), desc="Where the neo4j service runs; the others are cold standbys")
+none = 'label_replace(vector(0), "instance", "none", "", "")'   # red "none" when no node runs Neo4j
+stat("Active node", [tgt(m("neo4j_ce_service_active") + " == 1 or on() " + none, "{{instance}}")], 0, y, w=4, text="name",
+     th=steps((None, "red"), (1, "green")), desc="Where the neo4j service runs; the others are cold standbys")
 stat("Nodes running Neo4j", [tgt("sum(" + m("neo4j_ce_service_active") + ")")], 4, y, w=4,
      th=steps((None, "red"), (1, "green"), (2, "red")),
      desc="Must be 1. 2 = two active nodes (a standby load also shows 2 while it runs)")
